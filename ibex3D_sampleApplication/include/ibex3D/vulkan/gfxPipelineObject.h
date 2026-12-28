@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
-struct i3D_gfxPipelineObject
+struct i3D_vkGfxPipelineObject
 {
 	VkPipelineLayout layout = nullptr;
 	VkPipeline pipeline = nullptr;

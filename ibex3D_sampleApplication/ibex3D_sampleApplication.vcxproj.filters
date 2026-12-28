@@ -73,6 +73,9 @@
     <ClInclude Include="include\ibex3D\vulkan\gfxPipelineObject.h">
       <Filter>ibex3D\vulkan\gfxPipelineObject</Filter>
     </ClInclude>
+    <ClInclude Include="include\ibex3D\core\helperMacros.h">
+      <Filter>ibex3D\core\helperMacros</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\ibex3D\vulkan\meshObject.cpp">
@@ -164,9 +167,6 @@
     <Filter Include="ibex3D\vulkan\meshObject">
       <UniqueIdentifier>{5b7aba76-4577-478e-a6d1-927562a45c10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="ibex3D\vulkan\renderingContext">
-      <UniqueIdentifier>{0f580266-c677-47c3-af2f-97ec7b5e41bf}</UniqueIdentifier>
-    </Filter>
     <Filter Include="ibex3D\vulkan\swapchainObject">
       <UniqueIdentifier>{a529a1ec-ddd7-4adb-8912-4dd5db16380b}</UniqueIdentifier>
     </Filter>
@@ -229,6 +229,12 @@
     </Filter>
     <Filter Include="ibex3D\vulkan\gfxPipelineObject">
       <UniqueIdentifier>{a0be65fb-ec29-4d51-9b75-0cf5ef6e1594}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ibex3D\core\helperMacros">
+      <UniqueIdentifier>{58ce602b-48ec-4f54-8219-261d13d6f71f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ibex3D\vulkan\renderingContext">
+      <UniqueIdentifier>{0f580266-c677-47c3-af2f-97ec7b5e41bf}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>

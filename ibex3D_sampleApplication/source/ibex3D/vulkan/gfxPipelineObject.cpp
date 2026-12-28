@@ -1,6 +1,6 @@
 #include <ibex3D/vulkan/gfxPipelineObject.h>
 
-bool i3D_gfxPipelineObject::initLayout(VkDevice device, VkPipelineLayoutCreateInfo* pCreateInfo)
+bool i3D_vkGfxPipelineObject::initLayout(VkDevice device, VkPipelineLayoutCreateInfo* pCreateInfo)
 {
 	VkResult result = vkCreatePipelineLayout(device, pCreateInfo, nullptr, &layout);
 	
@@ -12,7 +12,7 @@ bool i3D_gfxPipelineObject::initLayout(VkDevice device, VkPipelineLayoutCreateIn
 	return true;
 }
 
-bool i3D_gfxPipelineObject::initPipeline(VkDevice device, VkGraphicsPipelineCreateInfo* pCreateInfo)
+bool i3D_vkGfxPipelineObject::initPipeline(VkDevice device, VkGraphicsPipelineCreateInfo* pCreateInfo)
 {
 	VkResult result = vkCreateGraphicsPipelines(device, 0, 1, pCreateInfo, nullptr, &pipeline);
 	
@@ -24,7 +24,7 @@ bool i3D_gfxPipelineObject::initPipeline(VkDevice device, VkGraphicsPipelineCrea
 	return true;
 }
 
-void i3D_gfxPipelineObject::cleanup(VkDevice device)
+void i3D_vkGfxPipelineObject::cleanup(VkDevice device)
 {
 	if (pipeline != nullptr)
 	{

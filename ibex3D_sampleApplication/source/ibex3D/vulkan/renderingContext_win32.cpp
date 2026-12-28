@@ -2,12 +2,12 @@
 #include <ibex3D/vulkan/createInfos.h>
 #include <ibex3D/vulkan/validation.h>
 #include <ibex3D/vulkan/meshUtils.h>
-#include <ibex3D/vulkan/gfxPipelineBuilder.h>
 #include <ibex3D/vulkan/utils.h>
 
 #include <ibex3D/core/logger.h>
-#include <ibex3D/core/fileAccess.h>
 #include <ibex3D/core/windowsUtils.h>
+#include <ibex3D/core/fileAccess.h>
+#include <ibex3D/core/helperMacros.h>
 
 #include <map>
 #include <set>
@@ -23,12 +23,6 @@
 // ----------------------------------------------------------------------------------------------------
 
 #define MAX_FRAMES_IN_FLIGHT 2
-
-#define I3D_BASSERT(condition)	\
-if (!condition)					\
-{								\
-	return false;				\
-}								\
 
 // ----------------------------------------------------------------------------------------------------
 
@@ -235,25 +229,30 @@ static glm::mat4 getCameraProjMatrix(float fovRadians, float aspectRatio)
 bool i3D_vkRenderingContext::initialize(void* wndMemory)
 {
 	LONG wndWidth, wndHeight;
-	I3D_BASSERT(i3D_windowsUtils::getWindowDimensions(static_cast<HWND>(wndMemory), wndWidth, wndHeight));
+	i3D_bAssert(i3D_windowsUtils::getWindowDimensions(static_cast<HWND>(wndMemory), wndWidth, wndHeight));
 
-	I3D_BASSERT(initInstance());
-	I3D_BASSERT(initSurface(wndMemory));
-	I3D_BASSERT(initPhysicalDevice());
-	I3D_BASSERT(initLogicalDevice());
-	I3D_BASSERT(initVMA());
-	I3D_BASSERT(initSwapchain(wndWidth, wndHeight));
-	I3D_BASSERT(initRenderPass());
-	I3D_BASSERT(initDescriptorSetLayouts());
-	I3D_BASSERT(initGraphicsPipeline());
-	I3D_BASSERT(initGraphicsPipeline2());
-	I3D_BASSERT(initCommands());
-	I3D_BASSERT(initSwapchainResources());
-	I3D_BASSERT(initFramebuffers());
-	I3D_BASSERT(initModelAndTexture());
-	I3D_BASSERT(initUniformBuffers());
-	I3D_BASSERT(initDescriptors());
-	I3D_BASSERT(initSyncObjects());
+#ifdef I3D_VULKAN_VALIDATION
+	i3D_bAssert(initInstance_validation());
+#else
+	i3D_bAssert(initInstance());
+#endif
+
+	i3D_bAssert(initSurface(wndMemory));
+	i3D_bAssert(initPhysicalDevice());
+	i3D_bAssert(initLogicalDevice());
+	i3D_bAssert(initVMA());
+	i3D_bAssert(initSwapchain(wndWidth, wndHeight));
+	i3D_bAssert(initRenderPass());
+	i3D_bAssert(initDescriptorSetLayouts());
+	i3D_bAssert(initGraphicsPipeline());
+	i3D_bAssert(initGraphicsPipeline2());
+	i3D_bAssert(initCommands());
+	i3D_bAssert(initSwapchainResources());
+	i3D_bAssert(initFramebuffers());
+	i3D_bAssert(initModelAndTexture());
+	i3D_bAssert(initUniformBuffers());
+	i3D_bAssert(initDescriptors());
+	i3D_bAssert(initSyncObjects());
 	
 	return true;
 }
@@ -287,16 +286,7 @@ bool i3D_vkRenderingContext::drawFrame(float meshRotation)
 
 	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 
-	VkSubmitInfo submitInfo = {};
-	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	submitInfo.waitSemaphoreCount = 1;
-	submitInfo.signalSemaphoreCount = 1;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pWaitSemaphores = &m_frameSemaphores[m_currentFrame];
-	submitInfo.pSignalSemaphores = &m_swapchainSemaphores[imageIndex];
-	submitInfo.pCommandBuffers = &m_commandBuffers[m_currentFrame];
-	submitInfo.pWaitDstStageMask = &waitStage;
-
+	VkSubmitInfo submitInfo = i3D_vkSubmitInfo(1, &m_frameSemaphores[m_currentFrame], 1, &m_swapchainSemaphores[imageIndex], 1, &m_commandBuffers[m_currentFrame], &waitStage);
 	result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, m_frameFences[m_currentFrame]);
 
 	if (result != VK_SUCCESS)
@@ -307,20 +297,12 @@ bool i3D_vkRenderingContext::drawFrame(float meshRotation)
 
 	// ----------------------------------------------------------------------------------------------------
 
-	VkPresentInfoKHR presentInfo = {};
-	presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-	presentInfo.waitSemaphoreCount = 1;
-	presentInfo.swapchainCount = 1;
-	presentInfo.pWaitSemaphores = &m_swapchainSemaphores[imageIndex];
-	presentInfo.pSwapchains = &m_swapchain.swapchain;
-	presentInfo.pImageIndices = &imageIndex;
-	presentInfo.pResults = nullptr;
-
+	VkPresentInfoKHR presentInfo = i3D_vkPresentInfo(1, &m_swapchainSemaphores[imageIndex], 1, &m_swapchain.swapchain, &imageIndex, nullptr);
 	result = vkQueuePresentKHR(m_presentQueue, &presentInfo);
 
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || m_refreshSwapchain)
 	{
-		I3D_BASSERT(recreateSwapchain());
+		i3D_bAssert(recreateSwapchain());
 		m_refreshSwapchain = false;
 	}
 	else if (result != VK_SUCCESS)
@@ -348,38 +330,10 @@ void i3D_vkRenderingContext::cleanup()
 
 bool i3D_vkRenderingContext::initInstance()
 {
-#ifdef I3D_VULKAN_VALIDATION
-	if (!checkInstanceLayerSupport())
-	{
-		i3D_logErrorMessage("VULKAN ERROR: I3D_VULKAN_VALIDATION is enabled, but the required validation layers for this are unavailable on this device.\n");
-		return false;
-	}
-#endif
-
-	VkApplicationInfo applicationInfo = {};
-	applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-	applicationInfo.pApplicationName = "No name";
-	applicationInfo.pEngineName = "ibex3D";
-	applicationInfo.apiVersion = VK_API_VERSION_1_3;
-	applicationInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-	applicationInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+	VkApplicationInfo applicationInfo = i3D_vkApplicationInfo("No name", VK_MAKE_VERSION(1, 0, 0));
 
 	auto instanceExtensions = getRequiredInstanceExtensions();
-
-	VkInstanceCreateInfo instanceInfo = {};
-	instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-	instanceInfo.pApplicationInfo = &applicationInfo;
-	instanceInfo.ppEnabledExtensionNames = instanceExtensions.data();
-	instanceInfo.enabledExtensionCount = static_cast<uint32_t>(instanceExtensions.size());
-
-#ifdef I3D_VULKAN_VALIDATION
-	auto instanceLayers = getRequiredInstanceLayers();
-	instanceInfo.ppEnabledLayerNames = instanceLayers.data();
-	instanceInfo.enabledLayerCount = static_cast<uint32_t>(instanceLayers.size());
-	
-	auto messengerInfo = i3D_vkValidation::debugMessengerCreateInfo();
-	instanceInfo.pNext = &messengerInfo;
-#endif
+	VkInstanceCreateInfo instanceInfo = i3D_vkInstanceCreateInfo(&applicationInfo, static_cast<uint32_t>(instanceExtensions.size()), instanceExtensions.data());
 
 	VkResult result = vkCreateInstance(&instanceInfo, nullptr, &m_instance);
 
@@ -389,7 +343,37 @@ bool i3D_vkRenderingContext::initInstance()
 		return false;
 	}
 
-#ifdef I3D_VULKAN_VALIDATION
+	return true;
+}
+
+bool i3D_vkRenderingContext::initInstance_validation()
+{
+	if (!checkInstanceLayerSupport())
+	{
+		i3D_logErrorMessage("VULKAN ERROR: I3D_VULKAN_VALIDATION is enabled, but the required validation layers for this are unavailable on this device.\n");
+		return false;
+	}
+
+	VkApplicationInfo applicationInfo = i3D_vkApplicationInfo("No name", VK_MAKE_VERSION(1, 0, 0));
+
+	auto instanceExtensions = getRequiredInstanceExtensions();
+	auto instanceLayers = getRequiredInstanceLayers();
+	auto messengerInfo = i3D_vkValidation::debugMessengerCreateInfo();
+
+	VkInstanceCreateInfo instanceInfo = i3D_vkInstanceCreateInfo(&applicationInfo, static_cast<uint32_t>(instanceExtensions.size()), instanceExtensions.data());
+
+	instanceInfo.enabledLayerCount = static_cast<uint32_t>(instanceLayers.size());
+	instanceInfo.ppEnabledLayerNames = instanceLayers.data();
+	instanceInfo.pNext = &messengerInfo;
+
+	VkResult result = vkCreateInstance(&instanceInfo, nullptr, &m_instance);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the Vulkan instance. VkResult: %s\n", string_VkResult(result));
+		return false;
+	}
+
 	result = i3D_vkValidation::createDebugMessenger(m_instance, &messengerInfo, nullptr, &m_debugMessenger);
 
 	if (result != VK_SUCCESS)
@@ -397,7 +381,6 @@ bool i3D_vkRenderingContext::initInstance()
 		i3D_logErrorMessage("VULKAN ERROR: Failed to create the debug messenger. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
-#endif
 
 	return true;
 }
@@ -406,7 +389,7 @@ bool i3D_vkRenderingContext::initSurface(void* wndMemory)
 {
 	if (wndMemory == nullptr)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Couldn't create the Vulkan surface because argument \"void* wndMemory\" is nullptr. You must pass the application window memory address (this would be an HWND on Windows) in order to use this function.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Couldn't create the Win32 Vulkan surface because argument \"void* wndMemory\" is nullptr. You must pass the memory address of the application window (this would be an HWND on Windows) in order to create a Win32 Vulkan surface.\n");
 		return false;
 	}
 
@@ -485,17 +468,11 @@ bool i3D_vkRenderingContext::initLogicalDevice()
 		indices.graphicsFamily,
 		indices.presentFamily
 	};
-
+	
 	float queuePriority = 1.0f;
 	for (int queueFamily : uniqueQueueFamilies)
 	{
-		VkDeviceQueueCreateInfo queueInfo = {};
-
-		queueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-		queueInfo.queueFamilyIndex = queueFamily;
-		queueInfo.queueCount = 1;
-		queueInfo.pQueuePriorities = &queuePriority;
-
+		VkDeviceQueueCreateInfo queueInfo = i3D_vkDeviceQueueCreateInfo(queueFamily, &queuePriority, 1);
 		queueInfos.push_back(queueInfo);
 	}
 
@@ -503,16 +480,15 @@ bool i3D_vkRenderingContext::initLogicalDevice()
 	deviceFeatures.samplerAnisotropy = VK_TRUE;
 	deviceFeatures.sampleRateShading = VK_TRUE;
 
-	VkDeviceCreateInfo logicalDeviceInfo = {};
-	logicalDeviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-	logicalDeviceInfo.pEnabledFeatures = &deviceFeatures;
-	logicalDeviceInfo.queueCreateInfoCount = static_cast<uint32_t>(queueInfos.size());
-	logicalDeviceInfo.pQueueCreateInfos = queueInfos.data();
-
 	auto deviceExtensions = getRequiredDeviceExtensions();
-	logicalDeviceInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
-	logicalDeviceInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
+	VkDeviceCreateInfo logicalDeviceInfo = i3D_vkDeviceCreateInfo
+	(
+		&deviceFeatures,
+		static_cast<uint32_t>(queueInfos.size()), queueInfos.data(),
+		static_cast<uint32_t>(deviceExtensions.size()), deviceExtensions.data()
+	);
+	
 	VkResult result = vkCreateDevice(m_physDevice, &logicalDeviceInfo, nullptr, &m_device);
 
 	if (result != VK_SUCCESS)
@@ -562,75 +538,60 @@ bool i3D_vkRenderingContext::initRenderPass()
 	std::array<VkAttachmentDescription, 3> attachments = { {} };
 
 	// Color attachment
-	attachments[0].format = m_swapchain.imageFormat;
-	attachments[0].samples = m_msaaSamples;
-	attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	
-	// Depth attachment
-	attachments[1].samples = m_msaaSamples;
-	attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-	
+	attachments[0] = i3D_vkAttachmentDescription
+	(
+		m_swapchain.imageFormat, m_msaaSamples,
+		VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE,
+		VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+	);
+
+	// Depth attachment (format specified later)
+	attachments[1] = i3D_vkAttachmentDescription
+	(
+		m_swapchain.imageFormat, m_msaaSamples,
+		VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+	);
+
+	// Resolve attachment
+	attachments[2] = i3D_vkAttachmentDescription
+	(
+		m_swapchain.imageFormat, VK_SAMPLE_COUNT_1_BIT,
+		VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE,
+		VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+	);
+
+	// Depth attachment format
 	if (!i3D_vkUtils::findDepthFormat(m_physDevice, attachments[1].format))
 	{
 		i3D_logErrorMessage("VULKAN ERROR: Couldn't find a suitable format for the render pass depth attachment.\n");
 		return false;
 	}
 
-	// Resolve attachment
-	attachments[2].format = m_swapchain.imageFormat;
-	attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
-	attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	attachments[2].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+	VkAttachmentReference colorAttachmentRef = i3D_vkAttachmentReference(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+	VkAttachmentReference depthAttachmentRef = i3D_vkAttachmentReference(1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+	VkAttachmentReference resolveAttachmentRef = i3D_vkAttachmentReference(2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-	VkAttachmentReference colorAttachmentRef = {};
-	colorAttachmentRef.attachment = 0;
-	colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	VkSubpassDescription subpass = i3D_vkSubpassDescription(VK_PIPELINE_BIND_POINT_GRAPHICS, 1, &colorAttachmentRef, &depthAttachmentRef, &resolveAttachmentRef);
 
-	VkAttachmentReference depthAttachmentRef = {};
-	depthAttachmentRef.attachment = 1;
-	depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+	VkSubpassDependency subpassDependency = i3D_vkSubpassDependency
+	(
+		VK_SUBPASS_EXTERNAL, 0 /* 0 represents the first subpass */,
+		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
+		VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+	);
 
-	VkAttachmentReference colorAttachmentResolveRef = {};
-	colorAttachmentResolveRef.attachment = 2;
-	colorAttachmentResolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-	VkSubpassDescription subpass = {};
-	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-	subpass.colorAttachmentCount = 1;
-	subpass.pColorAttachments = &colorAttachmentRef;
-	subpass.pDepthStencilAttachment = &depthAttachmentRef;
-	subpass.pResolveAttachments = &colorAttachmentResolveRef;
-
-	VkSubpassDependency subpassDependency = {};
-	subpassDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-	subpassDependency.dstSubpass = 0; // 0 represents the first subpass
-	subpassDependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-	subpassDependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-	subpassDependency.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-	subpassDependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-
-	VkRenderPassCreateInfo renderPassInfo = {};
-	renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-	renderPassInfo.subpassCount = 1;
-	renderPassInfo.pSubpasses = &subpass;
-	renderPassInfo.dependencyCount = 1;
-	renderPassInfo.pDependencies = &subpassDependency;
-	renderPassInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
-	renderPassInfo.pAttachments = attachments.data();
+	VkRenderPassCreateInfo renderPassInfo = i3D_vkRenderPassCreateInfo
+	(
+		1, &subpass,
+		1, &subpassDependency,
+		static_cast<uint32_t>(attachments.size()), attachments.data()
+	);
 
 	VkResult result = vkCreateRenderPass(m_device, &renderPassInfo, nullptr, &m_renderPass);
 
@@ -656,7 +617,7 @@ bool i3D_vkRenderingContext::initDescriptorSetLayouts()
 
 	if (m_descriptorSetLayout == nullptr)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the first descriptor set layout.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the descriptor set layout.\n");
 		return false;
 	}
 	
@@ -665,8 +626,10 @@ bool i3D_vkRenderingContext::initDescriptorSetLayouts()
 
 bool i3D_vkRenderingContext::initGraphicsPipeline()
 {		
-	VkViewport viewportInfo = viewport(m_swapchain.imageExtent);
-	VkRect2D scissorInfo = scissor(m_swapchain.imageExtent);
+	m_pipelines.push_back({});
+	
+	VkViewport viewportInfo = i3D_vkViewport(m_swapchain.imageExtent, 0.0f, 1.0f);
+	VkRect2D scissorInfo = i3D_vkScissor(m_swapchain.imageExtent);
 	
 	std::vector<VkDynamicState> dynamicStates =
 	{
@@ -677,20 +640,20 @@ bool i3D_vkRenderingContext::initGraphicsPipeline()
 	auto bindingDesc = i3D_vkGetVertexBindingDesc();
 	auto attribDescs = i3D_vkGetVertexAttributeDescs();
 
-	auto colorBlendAttachment = pipelineColorBlendAttachmentStateCI_noBlending();
+	auto colorBlendAttachment = i3D_vkPipelineColorBlendAttachmentStateCreateInfo_noBlending();
 
-	auto dynamicState = pipelineDynamicStateCI(static_cast<uint32_t>(dynamicStates.size()), dynamicStates.data());
-	auto vertexInputState = pipelineVertexInputStateCI(1, &bindingDesc, static_cast<uint32_t>(attribDescs.size()), attribDescs.data());
-	auto inputAssemblyState = pipelineInputAssemblyStateCI(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-	auto viewportState = pipelineViewportStateCI(1, &viewportInfo, 1, &scissorInfo);
-	auto rasterState = pipelineRasterStateCI(VK_POLYGON_MODE_FILL, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
-	auto multisampleState = pipelineMultisampleStateCI_useMSAA(m_msaaSamples, VK_FALSE, VK_FALSE);
-	auto colorBlendState = pipelineColorBlendStateCI(1, &colorBlendAttachment);
-	auto depthStencilState = pipelineDepthStencilStateCI_useDepth(VK_TRUE, VK_COMPARE_OP_LESS);
+	auto dynamicState = i3D_vkPipelineDynamicStateCreateInfo(static_cast<uint32_t>(dynamicStates.size()), dynamicStates.data());
+	auto vertexInputState = i3D_vkPipelineVertexInputStateCreateInfo(1, &bindingDesc, static_cast<uint32_t>(attribDescs.size()), attribDescs.data());
+	auto inputAssemblyState = i3D_vkPipelineInputAssemblyStateCreateInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+	auto viewportState = i3D_vkPipelineViewportStateCreateInfo(1, &viewportInfo, 1, &scissorInfo);
+	auto rasterState = i3D_vkPipelineRasterStateCreateInfo(VK_POLYGON_MODE_FILL, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+	auto multisampleState = i3D_vkPipelineMultisampleStateCreateInfo_useMSAA(m_msaaSamples, VK_FALSE, VK_FALSE);
+	auto colorBlendState = i3D_vkPipelineColorBlendStateCreateInfo(1, &colorBlendAttachment);
+	auto depthStencilState = i3D_vkPipelineDepthStencilStateCreateInfo_useDepth(VK_TRUE, VK_COMPARE_OP_LESS);
 
-	auto layoutCI = pipelineLayoutCI(1, &m_descriptorSetLayout, 0, nullptr);
+	auto layoutCI = i3D_vkPipelineLayoutCreateInfo(1, &m_descriptorSetLayout, 0, nullptr);
 
-	if (!m_pipeline.initLayout(m_device, &layoutCI))
+	if (!m_pipelines[0].initLayout(m_device, &layoutCI))
 	{
 		return false;
 	}
@@ -713,13 +676,13 @@ bool i3D_vkRenderingContext::initGraphicsPipeline()
 	}
 
 	std::array<VkPipelineShaderStageCreateInfo, 2> shaderStages = { {} };
-	shaderStages[0] = pipelineShaderStageCI(VK_SHADER_STAGE_VERTEX_BIT, vtxShaderModule, "main");
-	shaderStages[1] = pipelineShaderStageCI(VK_SHADER_STAGE_FRAGMENT_BIT, frgShaderModule, "main");
+	shaderStages[0] = i3D_vkPipelineShaderStageCreateInfo(VK_SHADER_STAGE_VERTEX_BIT, vtxShaderModule, "main");
+	shaderStages[1] = i3D_vkPipelineShaderStageCreateInfo(VK_SHADER_STAGE_FRAGMENT_BIT, frgShaderModule, "main");
 	
-	auto pipelineCI = graphicsPipelineCI(static_cast<uint32_t>(shaderStages.size()), shaderStages.data(), &vertexInputState, &inputAssemblyState, 
-		&viewportState, &rasterState, &multisampleState, &depthStencilState, &colorBlendState, &dynamicState, m_pipeline.layout, m_renderPass);
+	auto pipelineCI = i3D_vkGraphicsPipelineCreateInfo(static_cast<uint32_t>(shaderStages.size()), shaderStages.data(), &vertexInputState, &inputAssemblyState, 
+		&viewportState, &rasterState, &multisampleState, &depthStencilState, &colorBlendState, &dynamicState, m_pipelines[0].layout, m_renderPass);
 
-	if (!m_pipeline.initPipeline(m_device, &pipelineCI))
+	if (!m_pipelines[0].initPipeline(m_device, &pipelineCI))
 	{
 		vkDestroyShaderModule(m_device, frgShaderModule, nullptr);
 		vkDestroyShaderModule(m_device, vtxShaderModule, nullptr);
@@ -739,8 +702,10 @@ bool i3D_vkRenderingContext::initGraphicsPipeline()
 
 bool i3D_vkRenderingContext::initGraphicsPipeline2()
 {
-	VkViewport viewportInfo = viewport(m_swapchain.imageExtent);
-	VkRect2D scissorInfo = scissor(m_swapchain.imageExtent);
+	m_pipelines.push_back({});
+	
+	VkViewport viewportInfo = i3D_vkViewport(m_swapchain.imageExtent, 0.0f, 1.0f);
+	VkRect2D scissorInfo = i3D_vkScissor(m_swapchain.imageExtent);
 
 	std::vector<VkDynamicState> dynamicStates =
 	{
@@ -751,20 +716,20 @@ bool i3D_vkRenderingContext::initGraphicsPipeline2()
 	auto bindingDesc = i3D_vkGetVertexBindingDesc();
 	auto attribDescs = i3D_vkGetVertexAttributeDescs();
 
-	auto colorBlendAttachment = pipelineColorBlendAttachmentStateCI_noBlending();
+	auto colorBlendAttachment = i3D_vkPipelineColorBlendAttachmentStateCreateInfo_noBlending();
 
-	auto dynamicState = pipelineDynamicStateCI(static_cast<uint32_t>(dynamicStates.size()), dynamicStates.data());
-	auto vertexInputState = pipelineVertexInputStateCI(1, &bindingDesc, static_cast<uint32_t>(attribDescs.size()), attribDescs.data());
-	auto inputAssemblyState = pipelineInputAssemblyStateCI(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-	auto viewportState = pipelineViewportStateCI(1, &viewportInfo, 1, &scissorInfo);
-	auto rasterState = pipelineRasterStateCI(VK_POLYGON_MODE_FILL, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
-	auto multisampleState = pipelineMultisampleStateCI_useMSAA(m_msaaSamples, VK_FALSE, VK_FALSE);
-	auto colorBlendState = pipelineColorBlendStateCI(1, &colorBlendAttachment);
-	auto depthStencilState = pipelineDepthStencilStateCI_useDepth(VK_TRUE, VK_COMPARE_OP_LESS);
+	auto dynamicState = i3D_vkPipelineDynamicStateCreateInfo(static_cast<uint32_t>(dynamicStates.size()), dynamicStates.data());
+	auto vertexInputState = i3D_vkPipelineVertexInputStateCreateInfo(1, &bindingDesc, static_cast<uint32_t>(attribDescs.size()), attribDescs.data());
+	auto inputAssemblyState = i3D_vkPipelineInputAssemblyStateCreateInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+	auto viewportState = i3D_vkPipelineViewportStateCreateInfo(1, &viewportInfo, 1, &scissorInfo);
+	auto rasterState = i3D_vkPipelineRasterStateCreateInfo(VK_POLYGON_MODE_FILL, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+	auto multisampleState = i3D_vkPipelineMultisampleStateCreateInfo_useMSAA(m_msaaSamples, VK_FALSE, VK_FALSE);
+	auto colorBlendState = i3D_vkPipelineColorBlendStateCreateInfo(1, &colorBlendAttachment);
+	auto depthStencilState = i3D_vkPipelineDepthStencilStateCreateInfo_useDepth(VK_TRUE, VK_COMPARE_OP_LESS);
 
-	auto layoutCI = pipelineLayoutCI(1, &m_descriptorSetLayout, 0, nullptr);
+	auto layoutCI = i3D_vkPipelineLayoutCreateInfo(1, &m_descriptorSetLayout, 0, nullptr);
 
-	if (!m_pipeline2.initLayout(m_device, &layoutCI))
+	if (!m_pipelines[1].initLayout(m_device, &layoutCI))
 	{
 		return false;
 	}
@@ -787,19 +752,19 @@ bool i3D_vkRenderingContext::initGraphicsPipeline2()
 	}
 
 	std::array<VkPipelineShaderStageCreateInfo, 2> shaderStages = { {} };
-	shaderStages[0] = pipelineShaderStageCI(VK_SHADER_STAGE_VERTEX_BIT, vtxShaderModule, "main");
-	shaderStages[1] = pipelineShaderStageCI(VK_SHADER_STAGE_FRAGMENT_BIT, frgShaderModule, "main");
+	shaderStages[0] = i3D_vkPipelineShaderStageCreateInfo(VK_SHADER_STAGE_VERTEX_BIT, vtxShaderModule, "main");
+	shaderStages[1] = i3D_vkPipelineShaderStageCreateInfo(VK_SHADER_STAGE_FRAGMENT_BIT, frgShaderModule, "main");
 
-	auto pipelineCI = graphicsPipelineCI(static_cast<uint32_t>(shaderStages.size()), shaderStages.data(), &vertexInputState, &inputAssemblyState,
-		&viewportState, &rasterState, &multisampleState, &depthStencilState, &colorBlendState, &dynamicState, m_pipeline2.layout, m_renderPass);
+	auto pipelineCI = i3D_vkGraphicsPipelineCreateInfo(static_cast<uint32_t>(shaderStages.size()), shaderStages.data(), &vertexInputState, &inputAssemblyState,
+		&viewportState, &rasterState, &multisampleState, &depthStencilState, &colorBlendState, &dynamicState, m_pipelines[1].layout, m_renderPass);
 
-	if (!m_pipeline2.initPipeline(m_device, &pipelineCI))
+	if (!m_pipelines[1].initPipeline(m_device, &pipelineCI))
 	{
 		vkDestroyShaderModule(m_device, frgShaderModule, nullptr);
 		vkDestroyShaderModule(m_device, vtxShaderModule, nullptr);
 		frgShaderModule = nullptr;
 		vtxShaderModule = nullptr;
-
+		
 		return false;
 	}
 
@@ -824,10 +789,7 @@ bool i3D_vkRenderingContext::initCommands()
 	m_commandPools.resize(MAX_FRAMES_IN_FLIGHT);
 	m_commandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
 
-	VkCommandPoolCreateInfo commandPoolInfo = {};
-	commandPoolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-	commandPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	commandPoolInfo.queueFamilyIndex = indices.graphicsFamily;
+	VkCommandPoolCreateInfo commandPoolInfo = i3D_vkCommandPoolCreateInfo(VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, indices.graphicsFamily);
 
 	for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++)
 	{
@@ -839,12 +801,7 @@ bool i3D_vkRenderingContext::initCommands()
 			return false;
 		}
 
-		VkCommandBufferAllocateInfo commandBufferInfo = {};
-		commandBufferInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-		commandBufferInfo.commandPool = m_commandPools[i];
-		commandBufferInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-		commandBufferInfo.commandBufferCount = 1;
-
+		VkCommandBufferAllocateInfo commandBufferInfo = i3D_vkCommandBufferAllocateInfo(m_commandPools[i], VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
 		result = vkAllocateCommandBuffers(m_device, &commandBufferInfo, &m_commandBuffers[i]);
 
 		if (result != VK_SUCCESS)
@@ -884,7 +841,7 @@ bool i3D_vkRenderingContext::initFramebuffers()
 {
 	m_swapchainFramebuffers.resize(m_swapchain.imageCount);
 
-	for (size_t i = 0; i < m_swapchain.imageCount; i++)
+	for (uint32_t i = 0; i < m_swapchain.imageCount; i++)
 	{
 		std::array<VkImageView, 3> attachments =
 		{
@@ -893,15 +850,7 @@ bool i3D_vkRenderingContext::initFramebuffers()
 			m_swapchain.swapchainImageViews[i]
 		};
 
-		VkFramebufferCreateInfo framebufferInfo = {};
-		framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-		framebufferInfo.renderPass = m_renderPass;
-		framebufferInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
-		framebufferInfo.pAttachments = attachments.data();
-		framebufferInfo.width = m_swapchain.imageExtent.width;
-		framebufferInfo.height = m_swapchain.imageExtent.height;
-		framebufferInfo.layers = 1;
-
+		VkFramebufferCreateInfo framebufferInfo = i3D_vkFramebufferCreateInfo(m_renderPass, static_cast<uint32_t>(attachments.size()), attachments.data(), m_swapchain.imageExtent, 1);
 		VkResult result = vkCreateFramebuffer(m_device, &framebufferInfo, nullptr, &m_swapchainFramebuffers[i]);
 
 		if (result != VK_SUCCESS)
@@ -916,13 +865,13 @@ bool i3D_vkRenderingContext::initFramebuffers()
 
 bool i3D_vkRenderingContext::initModelAndTexture()
 {	
-	I3D_BASSERT(m_textureClass.initialize_VMA(m_device, m_physDevice, m_allocator, m_immCommandPool, m_graphicsQueue, "assets/images/texture.jpg"));
+	i3D_bAssert(m_textureClass.initialize_VMA(m_device, m_physDevice, m_allocator, m_immCommandPool, m_graphicsQueue, "assets/images/texture.jpg"));
 
 	m_meshClasses.push_back({});
-	I3D_BASSERT(m_meshClasses[0].initialize(m_device, m_physDevice, m_immCommandPool, m_graphicsQueue, "assets/models/export3dcoat.obj"));
+	i3D_bAssert(m_meshClasses[0].initialize(m_device, m_physDevice, m_immCommandPool, m_graphicsQueue, "assets/models/export3dcoat.obj"));
 	
 	m_meshClasses.push_back({});
-	I3D_BASSERT(m_meshClasses[1].initialize(m_device, m_physDevice, m_immCommandPool, m_graphicsQueue, "assets/models/testCube.obj"));
+	i3D_bAssert(m_meshClasses[1].initialize(m_device, m_physDevice, m_immCommandPool, m_graphicsQueue, "assets/models/testCube.obj"));
 
 	return true;
 }
@@ -964,48 +913,30 @@ bool i3D_vkRenderingContext::initDescriptors()
 	m_descriptorAllocator.clearPoolSizes();
 
 	// shader.vert: layout (binding = 0) uniform UniformBufferObject{} ubo;
-	// shader.frag: layout (binding = 1) uniform sampler2D texSampler;
 	m_descriptorAllocator.addPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, MAX_FRAMES_IN_FLIGHT);
+
+	// shader.frag: layout (binding = 1) uniform sampler2D texSampler;
 	m_descriptorAllocator.addPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_FRAMES_IN_FLIGHT);
 
-	I3D_BASSERT(m_descriptorAllocator.initPool(m_device, MAX_FRAMES_IN_FLIGHT, 0, nullptr));
+	i3D_bAssert(m_descriptorAllocator.initPool(m_device, MAX_FRAMES_IN_FLIGHT, 0, nullptr));
 
 	VkDescriptorSetLayout layouts[MAX_FRAMES_IN_FLIGHT] =
 	{
 		m_descriptorSetLayout, m_descriptorSetLayout
 	};
 
-	I3D_BASSERT(m_descriptorAllocator.allocateSets(m_device, MAX_FRAMES_IN_FLIGHT, layouts, nullptr));
+	i3D_bAssert(m_descriptorAllocator.allocateSets(m_device, MAX_FRAMES_IN_FLIGHT, layouts, nullptr));
 
 	for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++)
 	{	
 		std::array<VkWriteDescriptorSet, 2> descriptorWrites = { {} };
-
-		descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		descriptorWrites[0].dstSet = m_descriptorAllocator.descriptorSets[i];
-		descriptorWrites[0].dstBinding = 0;
-		descriptorWrites[0].dstArrayElement = 0;
-		descriptorWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		descriptorWrites[0].descriptorCount = 1;
-
-		descriptorWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		descriptorWrites[1].dstSet = m_descriptorAllocator.descriptorSets[i];
-		descriptorWrites[1].dstBinding = 1;
-		descriptorWrites[1].dstArrayElement = 0;
-		descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		descriptorWrites[1].descriptorCount = 1;
-
-		VkDescriptorBufferInfo bufferInfo = {};
-		bufferInfo.buffer = m_uniformBuffers[i].buffer;
-		bufferInfo.offset = 0;
-		bufferInfo.range = sizeof(vkUniformBufferData);
-
-		VkDescriptorImageInfo imageInfo = {};
-		imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		imageInfo.imageView = m_textureClass.imageView;
-		imageInfo.sampler = m_textureClass.sampler;
-
+		
+		VkDescriptorBufferInfo bufferInfo = i3D_vkDescriptorBufferInfo(m_uniformBuffers[i].buffer, sizeof(vkUniformBufferData), 0);
+		descriptorWrites[0] = i3D_vkWriteDescriptorSet(m_descriptorAllocator.descriptorSets[i], 0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1);
 		descriptorWrites[0].pBufferInfo = &bufferInfo;
+
+		VkDescriptorImageInfo imageInfo = i3D_vkDescriptorImageInfo(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_textureClass.imageView, m_textureClass.sampler);
+		descriptorWrites[1] = i3D_vkWriteDescriptorSet(m_descriptorAllocator.descriptorSets[i], 1, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1);
 		descriptorWrites[1].pImageInfo = &imageInfo;
 
 		vkUpdateDescriptorSets(m_device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
@@ -1020,12 +951,8 @@ bool i3D_vkRenderingContext::initSyncObjects()
 	m_frameSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
 	m_frameFences.resize(MAX_FRAMES_IN_FLIGHT);
 	
-	VkSemaphoreCreateInfo semaphoreInfo = {};
-	semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-
-	VkFenceCreateInfo fenceInfo = {};
-	fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-	fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+	VkSemaphoreCreateInfo semaphoreInfo = i3D_vkSemaphoreCreateInfo(0, nullptr);
+	VkFenceCreateInfo fenceInfo = i3D_vkFenceCreateInfo(VK_FENCE_CREATE_SIGNALED_BIT, nullptr);
 
 	for (size_t i = 0; i < m_swapchain.imageCount; i++)
 	{
@@ -1095,33 +1022,18 @@ bool i3D_vkRenderingContext::recordCommandBuffer(VkCommandBuffer buffer, uint32_
 	clearValues[0].color = { { 0.0f, 0.0f, 0.0f, 1.0f } };
 	clearValues[1].depthStencil = { 1.0f, 0 };
 
-	VkRenderPassBeginInfo renderPassInfo = {};
-	renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-	renderPassInfo.renderPass = m_renderPass;
-	renderPassInfo.framebuffer = m_swapchainFramebuffers[imageIndex];
-	renderPassInfo.renderArea.offset = { 0, 0 };
-	renderPassInfo.renderArea.extent = m_swapchain.imageExtent;
-	renderPassInfo.clearValueCount = 2;
-	renderPassInfo.pClearValues = clearValues;
-
+	VkRenderPassBeginInfo renderPassInfo = i3D_vkRenderPassBeginInfo(m_renderPass, m_swapchainFramebuffers[imageIndex], m_swapchain.imageExtent, 2, clearValues);
 	vkCmdBeginRenderPass(buffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-	VkViewport viewport = {};
-	viewport.x = 0.0f;
-	viewport.y = 0.0f;
-	viewport.width = static_cast<float>(m_swapchain.imageExtent.width);
-	viewport.height = static_cast<float>(m_swapchain.imageExtent.height);
-	viewport.minDepth = 0.0f;
-	viewport.maxDepth = 1.0f;
+	VkViewport viewport = i3D_vkViewport(m_swapchain.imageExtent, 0.0f, 1.0f);
+	VkRect2D scissor = i3D_vkScissor(m_swapchain.imageExtent);
 	vkCmdSetViewport(buffer, 0, 1, &viewport);
-
-	VkRect2D scissor = {};
-	scissor.offset = { 0, 0 };
-	scissor.extent = m_swapchain.imageExtent;
 	vkCmdSetScissor(buffer, 0, 1, &scissor);
 	
-	m_meshClasses[0].draw(buffer, m_pipeline.pipeline, m_pipeline.layout, &m_descriptorAllocator.descriptorSets[m_currentFrame]);
-	m_meshClasses[1].draw(buffer, m_pipeline2.pipeline, m_pipeline2.layout, &m_descriptorAllocator.descriptorSets[m_currentFrame]);
+	for (size_t i = 0; i < m_pipelines.size(); i++)
+	{
+		m_meshClasses[i].draw(buffer, m_pipelines[i].pipeline, m_pipelines[i].layout, &m_descriptorAllocator.descriptorSets[m_currentFrame]);
+	}
 
 	vkCmdEndRenderPass(buffer);
 
@@ -1139,7 +1051,7 @@ bool i3D_vkRenderingContext::recordCommandBuffer(VkCommandBuffer buffer, uint32_
 bool i3D_vkRenderingContext::recreateSwapchain()
 {
 	LONG wndWidth, wndHeight;
-	I3D_BASSERT(i3D_windowsUtils::getWindowDimensions(static_cast<HWND>(m_wndMemory), wndWidth, wndHeight));
+	i3D_bAssert(i3D_windowsUtils::getWindowDimensions(static_cast<HWND>(m_wndMemory), wndWidth, wndHeight));
 	
 	if ((wndWidth == 0) || (wndHeight == 0))
 	{
@@ -1150,9 +1062,9 @@ bool i3D_vkRenderingContext::recreateSwapchain()
 	vkDeviceWaitIdle(m_device);
 	cleanupSwapchain();
 
-	I3D_BASSERT(initSwapchain(wndWidth, wndHeight));
-	I3D_BASSERT(initSwapchainResources());
-	I3D_BASSERT(initFramebuffers());
+	i3D_bAssert(initSwapchain(wndWidth, wndHeight));
+	i3D_bAssert(initSwapchainResources());
+	i3D_bAssert(initFramebuffers());
 
 	return true;
 }
@@ -1254,8 +1166,10 @@ void i3D_vkRenderingContext::cleanupLogicalDevice()
 		m_commandPools.clear();
 		m_commandBuffers.clear();
 
-		m_pipeline2.cleanup(m_device);
-		m_pipeline.cleanup(m_device);
+		for (size_t i = m_pipelines.size(); i > 0; i--)
+		{
+			m_pipelines[i - 1].cleanup(m_device);
+		}
 
 		if (m_descriptorSetLayout != nullptr)
 		{

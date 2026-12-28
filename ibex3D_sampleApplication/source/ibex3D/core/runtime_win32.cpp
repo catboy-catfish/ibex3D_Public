@@ -2,8 +2,6 @@
 #include <ibex3D/core/application_win32.h>
 #include <ibex3D/core/logger.h>
 
-#include <chrono>
-
 // ----------------------------------------------------------------------------------------------------
 
 #define WNDCLASS_NAME "ibex3D Window Class"

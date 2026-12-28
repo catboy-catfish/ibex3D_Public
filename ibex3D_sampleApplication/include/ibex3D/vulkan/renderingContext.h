@@ -21,6 +21,7 @@ public:
 
 private:
 	bool initInstance();
+	bool initInstance_validation();
 	bool initSurface(void* wndMemory);
 	bool initPhysicalDevice();
 	bool initLogicalDevice();
@@ -60,29 +61,22 @@ private:
 	VkRenderPass m_renderPass = nullptr;
 	i3D_vkDescriptorAllocator m_descriptorAllocator;
 	VkDescriptorSetLayout m_descriptorSetLayout = nullptr;
-	/*
-	VkPipelineLayout m_pipelineLayout = nullptr;
-	VkPipelineLayout m_pipelineLayout2 = nullptr;
-	VkPipeline m_graphicsPipeline = nullptr;
-	VkPipeline m_graphicsPipeline2 = nullptr;
-	*/
-	i3D_gfxPipelineObject m_pipeline;
-	i3D_gfxPipelineObject m_pipeline2;
 	VkCommandPool m_immCommandPool = nullptr;
 	i3D_vkTextureObject m_textureClass;
 
 	VkSampleCountFlagBits m_msaaSamples = VK_SAMPLE_COUNT_1_BIT;
 	uint32_t m_currentFrame = 0;
 	
-	std::vector<VkFramebuffer> m_swapchainFramebuffers;
 	std::vector<VkCommandPool> m_commandPools;
 	std::vector<VkCommandBuffer> m_commandBuffers;
+	std::vector<i3D_vkGfxPipelineObject> m_pipelines;
+	std::vector<VkFramebuffer> m_swapchainFramebuffers;
+	std::vector<i3D_vkMeshObject> m_meshClasses;
 	std::vector<i3D_vkBufferObject> m_uniformBuffers;
 	std::vector<void*> m_uniformBuffersMapped;
 	std::vector<VkSemaphore> m_swapchainSemaphores;
 	std::vector<VkSemaphore> m_frameSemaphores;
 	std::vector<VkFence> m_frameFences;
-	std::vector<i3D_vkMeshObject> m_meshClasses;
 
 	float m_aspectRatio = 1.0f;
 	float m_currentMeshRotation = 0.0f;
