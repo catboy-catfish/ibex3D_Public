@@ -39,14 +39,20 @@ struct vkUniformBufferData
 
 static std::vector<const char*> getRequiredInstanceExtensions()
 {
+#ifdef I3D_VULKAN_VALIDATION
 	std::vector<const char*> requiredExtensions =
 	{
 		VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
 		VK_KHR_SURFACE_EXTENSION_NAME,
-#ifdef I3D_VULKAN_VALIDATION
 		VK_EXT_DEBUG_UTILS_EXTENSION_NAME
-#endif
 	};
+#else
+	std::vector<const char*> requiredExtensions =
+	{
+		VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+		VK_KHR_SURFACE_EXTENSION_NAME
+	};
+#endif
 
 	return requiredExtensions;
 }
@@ -85,26 +91,18 @@ static bool checkInstanceLayerSupport()
 	std::vector<VkLayerProperties> availableLayers(layerCount);
 	vkEnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
 
-	for (const char* layerName : instanceLayers)
+	std::set<std::string> layers
+	(
+		instanceLayers.begin(),
+		instanceLayers.end()
+	);
+
+	for (const auto& layer : availableLayers)
 	{
-		bool layerFound = false;
-
-		for (const auto& layerProperties : availableLayers)
-		{
-			if (strcmp(layerName, layerProperties.layerName) == 0)
-			{
-				layerFound = true;
-				break;
-			}
-		}
-
-		if (!layerFound)
-		{
-			return false;
-		}
+		layers.erase(layer.layerName);
 	}
 
-	return true;
+	return layers.empty();
 }
 
 static bool checkPhysDeviceExtensionSupport(VkPhysicalDevice physDevice)
@@ -992,7 +990,7 @@ bool i3D_vkRenderingContext::initSyncObjects()
 void i3D_vkRenderingContext::updateUniformBuffer(uint32_t currentImage)
 {
 	glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 3.0f);
-	glm::vec3 cameraRot = glm::vec3(0.0f);
+	glm::vec3 cameraRot = glm::vec3(0.0f, 0.0f, 0.0f);
 
 	vkUniformBufferData data = {};
 	data.modelMatrix = glm::rotate(glm::mat4(1.0f), m_currentMeshRotation, glm::vec3(0.0f, 1.0f, 0.0f));

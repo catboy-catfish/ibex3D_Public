@@ -50,6 +50,23 @@ static VkAttachmentReference i3D_vkAttachmentReference(const uint32_t& attachmen
 	return reference;
 }
 
+static VkBufferImageCopy i3D_vkBufferImageCopy(const uint32_t& imgWidth, const uint32_t& imgHeight)
+{
+	VkBufferImageCopy copyRegion = {};
+
+	copyRegion.bufferOffset = 0;
+	copyRegion.bufferRowLength = 0;
+	copyRegion.bufferImageHeight = 0;
+	copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	copyRegion.imageSubresource.mipLevel = 0;
+	copyRegion.imageSubresource.baseArrayLayer = 0;
+	copyRegion.imageSubresource.layerCount = 1;
+	copyRegion.imageOffset = { 0, 0, 0 };
+	copyRegion.imageExtent = { imgWidth, imgHeight, 1 };
+
+	return copyRegion;
+}
+
 static VkCommandBufferAllocateInfo i3D_vkCommandBufferAllocateInfo(VkCommandPool commandPool, const VkCommandBufferLevel& level, const uint32_t& count)
 {
 	VkCommandBufferAllocateInfo info = {};
@@ -199,6 +216,50 @@ static VkGraphicsPipelineCreateInfo i3D_vkGraphicsPipelineCreateInfo
 	return info;
 }
 
+static VkImageCreateInfo i3D_vkImageCreateInfo
+(
+	const uint32_t& width, const uint32_t& height, const uint32_t& mipLevels,
+	const VkFormat& format, const VkImageTiling& tiling, const VkImageUsageFlags& usage,
+	const VkSampleCountFlagBits& numSamples
+)
+{
+	VkImageCreateInfo imageInfo = {};
+	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+
+	imageInfo.imageType = VK_IMAGE_TYPE_2D;
+	imageInfo.extent.width = width;
+	imageInfo.extent.height = height;
+	imageInfo.extent.depth = 1;
+	imageInfo.mipLevels = mipLevels;
+	imageInfo.arrayLayers = 1;
+	imageInfo.format = format;
+	imageInfo.tiling = tiling;
+	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	imageInfo.usage = usage;
+	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imageInfo.samples = numSamples;
+	imageInfo.flags = 0;
+
+	return imageInfo;
+}
+
+static VkImageViewCreateInfo i3D_vkImageViewCreateInfo(VkImage image, const uint32_t& mipLevels, const VkFormat& format, const VkImageAspectFlags& aspect)
+{
+	VkImageViewCreateInfo info = {};
+	info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+
+	info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	info.image = image;
+	info.format = format;
+	info.subresourceRange.aspectMask = aspect;
+	info.subresourceRange.baseMipLevel = 0;
+	info.subresourceRange.levelCount = mipLevels;
+	info.subresourceRange.baseArrayLayer = 0;
+	info.subresourceRange.layerCount = 1;
+
+	return info;
+}
+
 static VkInstanceCreateInfo i3D_vkInstanceCreateInfo
 (
 	VkApplicationInfo* pApplicationInfo,
@@ -213,6 +274,17 @@ static VkInstanceCreateInfo i3D_vkInstanceCreateInfo
 	info.enabledExtensionCount = extensionCount;
 	info.ppEnabledExtensionNames = ppExtensions;
 
+	return info;
+}
+
+static VkMemoryAllocateInfo i3D_vkMemoryAllocateInfo(const VkDeviceSize& allocSize, const uint32_t& memTypeIndex)
+{
+	VkMemoryAllocateInfo info = {};
+	info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	
+	info.allocationSize = allocSize;
+	info.memoryTypeIndex = memTypeIndex;
+	
 	return info;
 }
 
@@ -467,6 +539,43 @@ static VkRenderPassCreateInfo i3D_vkRenderPassCreateInfo
 	return info;
 }
 
+static VkSamplerCreateInfo i3D_vkSamplerCreateInfo
+(
+	const VkFilter& minMagFilter, const VkSamplerAddressMode& addressModeUVW,
+	const VkBool32& enableAnisotropy, const float& maxAnisotropy,
+	const VkSamplerMipmapMode& mipmapMode, const float& minLod, const float& maxLod, const float& mipLodBias
+)
+{
+	VkSamplerCreateInfo info = {};
+	info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+
+	info.magFilter = minMagFilter;
+	info.minFilter = minMagFilter;
+	info.addressModeU = addressModeUVW;
+	info.addressModeV = addressModeUVW;
+	info.addressModeW = addressModeUVW;
+	info.anisotropyEnable = enableAnisotropy;
+	info.maxAnisotropy = maxAnisotropy;
+	info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+	info.unnormalizedCoordinates = VK_FALSE;
+	info.mipmapMode = mipmapMode;
+	info.minLod = minLod;
+	info.maxLod = maxLod;
+	info.mipLodBias = mipLodBias;
+
+	return info;
+}
+
+static VkRect2D i3D_vkScissor(const VkExtent2D& extent)
+{
+	VkRect2D scissor = {};
+
+	scissor.extent = extent;
+	scissor.offset = { 0, 0 };
+
+	return scissor;
+}
+
 static VkSemaphoreCreateInfo i3D_vkSemaphoreCreateInfo(const VkSemaphoreCreateFlags& flags, void* pNext)
 {
 	VkSemaphoreCreateInfo info = {};
@@ -501,16 +610,6 @@ static VkSubmitInfo i3D_vkSubmitInfo
 	info.pWaitDstStageMask = pWaitStages;
 
 	return info;
-}
-
-static VkRect2D i3D_vkScissor(const VkExtent2D& extent)
-{
-	VkRect2D scissor = {};
-
-	scissor.extent = extent;
-	scissor.offset = { 0, 0 };
-
-	return scissor;
 }
 
 static VkSubpassDependency i3D_vkSubpassDependency

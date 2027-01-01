@@ -104,15 +104,6 @@ VkShaderModule i3D_vkUtils::createShaderModuleFromSPIRV(VkDevice device, const c
 	return shaderModule;
 }
 
-VkShaderModule i3D_vkUtils::createShaderModuleFromGLSL(VkDevice device, const char* filePath)
-{
-	/*
-		Pick up from where you left off at https://youtu.be/Qbs9v1W7St8?t=416
-	*/
-
-	return nullptr;
-}
-
 // - Command buffers ----------------------------------------------------------------------------------
 
 VkCommandBuffer i3D_vkUtils::beginSingleTimeCommands(VkDevice device, VkCommandPool pool)
@@ -223,124 +214,7 @@ bool i3D_vkUtils::findDepthFormat(VkPhysicalDevice physDevice, VkFormat& outForm
 	);
 }
 
-bool i3D_vkUtils::formatHasStencilComponent(VkFormat format)
-{
-	return (format == VK_FORMAT_D32_SFLOAT_S8_UINT) || (format == VK_FORMAT_D24_UNORM_S8_UINT);
-}
-
 // - Images -------------------------------------------------------------------------------------------
-
-bool i3D_vkUtils::createImage(VkDevice device, VkPhysicalDevice physDevice, uint32_t width, uint32_t height, uint32_t mipLevels, VkSampleCountFlagBits numSamples, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags memProperties, VkImage& image, VkDeviceMemory& imageMem)
-{
-	VkImageCreateInfo imageInfo = {};
-	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-	imageInfo.imageType = VK_IMAGE_TYPE_2D;
-	imageInfo.extent.width = width;
-	imageInfo.extent.height = height;
-	imageInfo.extent.depth = 1;
-	imageInfo.mipLevels = mipLevels;
-	imageInfo.arrayLayers = 1;
-	imageInfo.format = format;
-	imageInfo.tiling = tiling;
-	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	imageInfo.usage = usage;
-	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	imageInfo.samples = numSamples;
-	imageInfo.flags = 0;
-
-	VkResult result = vkCreateImage(device, &imageInfo, nullptr, &image);
-
-	if (result != VK_SUCCESS)
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the image. VkResult: %s\n", string_VkResult(result));
-		return false;
-	}
-
-	VkMemoryRequirements memRequirements = {};
-	vkGetImageMemoryRequirements(device, image, &memRequirements);
-
-	uint32_t memoryType = 0;
-
-	if (!findMemoryType
-	(
-		physDevice,
-		memRequirements.memoryTypeBits,
-		memProperties,
-		memoryType
-	))
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Couldn't find a suitable type for the image memory.\n");
-		return false;
-	}
-
-	VkMemoryAllocateInfo allocInfo = {};
-	allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	allocInfo.allocationSize = memRequirements.size;
-	allocInfo.memoryTypeIndex = memoryType;
-
-	result = vkAllocateMemory(device, &allocInfo, nullptr, &imageMem);
-
-	if (result != VK_SUCCESS)
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to allocate the image memory. VkResult: %s\n", string_VkResult(result));
-		return false;
-	}
-
-	vkBindImageMemory(device, image, imageMem, 0);
-	return true;
-}
-
-VkImageView i3D_vkUtils::createImageView(VkDevice device, VkImage image, uint32_t mipLevels, VkFormat format, VkImageAspectFlags aspect)
-{
-	VkImageView imageView = nullptr;
-
-	VkImageViewCreateInfo viewInfo = {};
-	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-	viewInfo.image = image;
-	viewInfo.format = format;
-	viewInfo.subresourceRange.aspectMask = aspect;
-	viewInfo.subresourceRange.baseMipLevel = 0;
-	viewInfo.subresourceRange.levelCount = mipLevels;
-	viewInfo.subresourceRange.baseArrayLayer = 0;
-	viewInfo.subresourceRange.layerCount = 1;
-
-	VkResult result = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
-
-	if (result != VK_SUCCESS)
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the image view. VkResult: %s\n", string_VkResult(result));
-		return nullptr;
-	}
-
-	return imageView;
-}
-
-bool i3D_vkUtils::copyBufferToImage(VkDevice device, VkCommandBuffer cmdBuffer, VkBuffer buffer, VkImage image, uint32_t width, uint32_t height)
-{
-	VkBufferImageCopy copyRegion = {};
-	copyRegion.bufferOffset = 0;
-	copyRegion.bufferRowLength = 0;
-	copyRegion.bufferImageHeight = 0;
-	copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	copyRegion.imageSubresource.mipLevel = 0;
-	copyRegion.imageSubresource.baseArrayLayer = 0;
-	copyRegion.imageSubresource.layerCount = 1;
-	copyRegion.imageOffset = { 0, 0, 0 };
-	copyRegion.imageExtent = { width, height, 1 };
-
-	vkCmdCopyBufferToImage
-	(
-		cmdBuffer,
-		buffer,
-		image,
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		1,
-		&copyRegion
-	);
-
-	return true;
-}
 
 bool i3D_vkUtils::transitionImageLayout(VkDevice device, VkCommandBuffer cmdBuffer, VkImage image, uint32_t mipLevels, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout)
 {
@@ -360,8 +234,9 @@ bool i3D_vkUtils::transitionImageLayout(VkDevice device, VkCommandBuffer cmdBuff
 	{
 		barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
 
-		if (formatHasStencilComponent(format))
+		if ((format == VK_FORMAT_D32_SFLOAT_S8_UINT) || (format == VK_FORMAT_D24_UNORM_S8_UINT))
 		{
+			// Format has stencil component
 			barrier.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 		}
 	}

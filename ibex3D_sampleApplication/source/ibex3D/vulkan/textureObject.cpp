@@ -1,8 +1,10 @@
 #include <ibex3D/vulkan/textureObject.h>
 #include <ibex3D/vulkan/bufferObject.h>
+#include <ibex3D/vulkan/createInfos.h>
 #include <ibex3D/vulkan/utils.h>
 
 #include <ibex3D/core/logger.h>
+#include <ibex3D/core/helperMacros.h>
 
 #include <algorithm>
 #include <cmath>
@@ -57,22 +59,53 @@ bool i3D_vkTextureObject::initImage(VkDevice device, VkPhysicalDevice physDevice
 
 	mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
 
-	if (!i3D_vkUtils::createImage
+	VkImageCreateInfo imageCI = i3D_vkImageCreateInfo
 	(
-		device, physDevice,
-		texWidth, texHeight, mipLevels, VK_SAMPLE_COUNT_1_BIT, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL,
+		texWidth, texHeight, mipLevels, 
+		VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL,
 		VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-		image, imageMemory
-	))
+		VK_SAMPLE_COUNT_1_BIT
+	);
+
+	VkResult result = vkCreateImage(device, &imageCI, nullptr, &image);
+
+	if (result != VK_SUCCESS)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the texture image.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the texture image. VkResult: %s\n", string_VkResult(result));
 		stagingBuffer.cleanup(device);
 		return false;
 	}
 
-	// Recording the functions below into the same command buffer before ending it.
-	// I'm wondering how much of a good idea this is???
+	VkMemoryRequirements memRequirements = {};
+	vkGetImageMemoryRequirements(device, image, &memRequirements);
+
+	uint32_t memoryType = 0;
+
+	if (!i3D_vkUtils::findMemoryType
+	(
+		physDevice,
+		memRequirements.memoryTypeBits,
+		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+		memoryType
+	))
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Couldn't find a suitable type for the image memory.\n");
+		stagingBuffer.cleanup(device);
+		return false;
+	}
+
+	VkMemoryAllocateInfo allocInfo = i3D_vkMemoryAllocateInfo(memRequirements.size, memoryType);
+
+	result = vkAllocateMemory(device, &allocInfo, nullptr, &imageMemory);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to allocate the image memory. VkResult: %s\n", string_VkResult(result));
+		stagingBuffer.cleanup(device);
+		return false;
+	}
+
+	vkBindImageMemory(device, image, imageMemory, 0);
 
 	VkCommandBuffer cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
 
@@ -88,23 +121,8 @@ bool i3D_vkTextureObject::initImage(VkDevice device, VkPhysicalDevice physDevice
 		return false;
 	}
 
-	// i3D_vkUtils::endSingleTimeCommands(device, cmdPool, gfxQueue, cmdBuffer);
-	// cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
-
-	if (!i3D_vkUtils::copyBufferToImage
-	(
-		device, cmdBuffer,
-		stagingBuffer.buffer, image,
-		static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight)
-	))
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to copy the staging buffer data to the texture image.\n");
-		stagingBuffer.cleanup(device);
-		return false;
-	}
-
-	// i3D_vkUtils::endSingleTimeCommands(device, cmdPool, gfxQueue, cmdBuffer);
-	// cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
+	VkBufferImageCopy copyRegion = i3D_vkBufferImageCopy(static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight));
+	vkCmdCopyBufferToImage(cmdBuffer, stagingBuffer.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
 
 	if (!i3D_vkUtils::generateMipmaps
 	(
@@ -166,21 +184,13 @@ bool i3D_vkTextureObject::initImage_VMA(VkDevice device, VkPhysicalDevice physDe
 
 	mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
 
-	VkImageCreateInfo imageCI = {};
-	imageCI.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-	imageCI.imageType = VK_IMAGE_TYPE_2D;
-	imageCI.extent.width = texWidth;
-	imageCI.extent.height = texHeight;
-	imageCI.extent.depth = 1;
-	imageCI.mipLevels = mipLevels;
-	imageCI.arrayLayers = 1;
-	imageCI.format = VK_FORMAT_R8G8B8A8_SRGB;
-	imageCI.tiling = VK_IMAGE_TILING_OPTIMAL;
-	imageCI.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	imageCI.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-	imageCI.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	imageCI.samples = VK_SAMPLE_COUNT_1_BIT;
-	imageCI.flags = 0;
+	VkImageCreateInfo imageCI = i3D_vkImageCreateInfo
+	(
+		texWidth, texHeight, mipLevels, 
+		VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL,
+		VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+		VK_SAMPLE_COUNT_1_BIT
+	);
 
 	VmaAllocationCreateInfo imageAI = {};
 	imageAI.usage = VMA_MEMORY_USAGE_GPU_ONLY;
@@ -193,9 +203,6 @@ bool i3D_vkTextureObject::initImage_VMA(VkDevice device, VkPhysicalDevice physDe
 		i3D_logErrorMessage("VULKAN ERROR: Failed to create the texture image. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
-
-	// Recording the functions below into the same command buffer before ending it.
-	// I'm wondering how much of a good idea this is???
 
 	VkCommandBuffer cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
 
@@ -211,23 +218,8 @@ bool i3D_vkTextureObject::initImage_VMA(VkDevice device, VkPhysicalDevice physDe
 		return false;
 	}
 
-	// i3D_vkUtils::endSingleTimeCommands(device, cmdPool, gfxQueue, cmdBuffer);
-	// cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
-
-	if (!i3D_vkUtils::copyBufferToImage
-	(
-		device, cmdBuffer,
-		stagingBuffer.buffer, image,
-		static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight)
-	))
-	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to copy the staging buffer data to the texture image.\n");
-		stagingBuffer.cleanup(device);
-		return false;
-	}
-
-	// i3D_vkUtils::endSingleTimeCommands(device, cmdPool, gfxQueue, cmdBuffer);
-	// cmdBuffer = i3D_vkUtils::beginSingleTimeCommands(device, cmdPool);
+	VkBufferImageCopy copyRegion = i3D_vkBufferImageCopy(static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight));
+	vkCmdCopyBufferToImage(cmdBuffer, stagingBuffer.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
 
 	if (!i3D_vkUtils::generateMipmaps
 	(
@@ -248,11 +240,13 @@ bool i3D_vkTextureObject::initImage_VMA(VkDevice device, VkPhysicalDevice physDe
 
 bool i3D_vkTextureObject::initImageView(VkDevice device)
 {
-	imageView = i3D_vkUtils::createImageView(device, image, mipLevels, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT);
+	VkImageViewCreateInfo imgViewCI = i3D_vkImageViewCreateInfo(image, mipLevels, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT);
 
-	if (imageView == nullptr)
+	VkResult result = vkCreateImageView(device, &imgViewCI, nullptr, &imageView);
+	
+	if (result != VK_SUCCESS)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the texture image view.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the texture image view. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
 
@@ -264,21 +258,11 @@ bool i3D_vkTextureObject::initSampler(VkDevice device, VkPhysicalDevice physDevi
 	VkPhysicalDeviceProperties pdProperties = {};
 	vkGetPhysicalDeviceProperties(physDevice, &pdProperties);
 
-	VkSamplerCreateInfo samplerInfo = {};
-	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-	samplerInfo.magFilter = VK_FILTER_LINEAR;
-	samplerInfo.minFilter = VK_FILTER_LINEAR;
-	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samplerInfo.anisotropyEnable = VK_TRUE;
-	samplerInfo.maxAnisotropy = pdProperties.limits.maxSamplerAnisotropy;
-	samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
-	samplerInfo.unnormalizedCoordinates = VK_FALSE;
-	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-	samplerInfo.mipLodBias = 0.0f;
-	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	samplerInfo.minLod = 0.0f;
+	VkSamplerCreateInfo samplerInfo = i3D_vkSamplerCreateInfo
+	(
+		VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_TRUE, pdProperties.limits.maxSamplerAnisotropy,
+		VK_SAMPLER_MIPMAP_MODE_LINEAR, 0.0f, VK_LOD_CLAMP_NONE, 0.0f
+	);
 
 	VkResult result = vkCreateSampler(device, &samplerInfo, nullptr, &sampler);
 
@@ -293,40 +277,18 @@ bool i3D_vkTextureObject::initSampler(VkDevice device, VkPhysicalDevice physDevi
 
 bool i3D_vkTextureObject::initialize(VkDevice device, VkPhysicalDevice physDevice, VkCommandPool cmdPool, VkQueue gfxQueue, const char* imgFilePath)
 {
-	if (!initImage(device, physDevice, cmdPool, gfxQueue, imgFilePath))
-	{
-		return false;
-	}
-
-	if (!initImageView(device))
-	{
-		return false;
-	}
-
-	if (!initSampler(device, physDevice))
-	{
-		return false;
-	}
+	i3D_bAssert(initImage(device, physDevice, cmdPool, gfxQueue, imgFilePath));
+	i3D_bAssert(initImageView(device));
+	i3D_bAssert(initSampler(device, physDevice));
 	
 	return true;
 }
 
 bool i3D_vkTextureObject::initialize_VMA(VkDevice device, VkPhysicalDevice physDevice, VmaAllocator allocator, VkCommandPool cmdPool, VkQueue gfxQueue, const char* imgFilePath)
 {
-	if (!initImage_VMA(device, physDevice, allocator, cmdPool, gfxQueue, imgFilePath))
-	{
-		return false;
-	}
-
-	if (!initImageView(device))
-	{
-		return false;
-	}
-
-	if (!initSampler(device, physDevice))
-	{
-		return false;
-	}
+	i3D_bAssert(initImage_VMA(device, physDevice, allocator, cmdPool, gfxQueue, imgFilePath));
+	i3D_bAssert(initImageView(device));
+	i3D_bAssert(initSampler(device, physDevice));
 
 	return true;
 }

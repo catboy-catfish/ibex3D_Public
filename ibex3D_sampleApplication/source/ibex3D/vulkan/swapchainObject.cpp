@@ -1,4 +1,5 @@
 #include <ibex3D/vulkan/swapchainObject.h>
+#include <ibex3D/vulkan/createInfos.h>
 #include <ibex3D/vulkan/utils.h>
 
 #include <ibex3D/core/logger.h>
@@ -85,6 +86,11 @@ bool i3D_vkSwapchainObject::initSwapchain(VkDevice device, VkPhysicalDevice phys
 	swapchainInfo.imageExtent = extent;
 	swapchainInfo.imageArrayLayers = 1;
 	swapchainInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	swapchainInfo.preTransform = scSupport.capabilities.currentTransform;
+	swapchainInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	swapchainInfo.presentMode = presentMode;
+	swapchainInfo.clipped = VK_TRUE;
+	swapchainInfo.oldSwapchain = VK_NULL_HANDLE;
 
 	i3D_vkQueueFamilyIndices indices = i3D_vkUtils::findQueueFamilies(physDevice, surface);
 
@@ -112,12 +118,6 @@ bool i3D_vkSwapchainObject::initSwapchain(VkDevice device, VkPhysicalDevice phys
 		swapchainInfo.queueFamilyIndexCount = 0;
 		swapchainInfo.pQueueFamilyIndices = nullptr;
 	}
-
-	swapchainInfo.preTransform = scSupport.capabilities.currentTransform;
-	swapchainInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	swapchainInfo.presentMode = presentMode;
-	swapchainInfo.clipped = VK_TRUE;
-	swapchainInfo.oldSwapchain = VK_NULL_HANDLE;
 
 	VkResult result = vkCreateSwapchainKHR(device, &swapchainInfo, nullptr, &swapchain);
 	
@@ -154,11 +154,13 @@ bool i3D_vkSwapchainObject::initSwapchain(VkDevice device, VkPhysicalDevice phys
 
 	for (size_t i = 0; i < imageCount; i++)
 	{
-		swapchainImageViews[i] = i3D_vkUtils::createImageView(device, swapchainImages[i], 1, imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+		VkImageViewCreateInfo imgViewCI = i3D_vkImageViewCreateInfo(swapchainImages[i], 1, imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+		
+		VkResult result = vkCreateImageView(device, &imgViewCI, nullptr, &swapchainImageViews[i]);
 
-		if (swapchainImageViews[i] == nullptr)
+		if (result != VK_SUCCESS)
 		{
-			i3D_logErrorMessage("VULKAN ERROR: Failed to create one of the swapchain image views.\n");
+			i3D_logErrorMessage("VULKAN ERROR: Failed to create one of the swapchain image views. VkResult: %s\n", string_VkResult(result));
 			return false;
 		}
 	}
@@ -168,40 +170,52 @@ bool i3D_vkSwapchainObject::initSwapchain(VkDevice device, VkPhysicalDevice phys
 
 bool i3D_vkSwapchainObject::initColorResources(VkDevice device, VkPhysicalDevice physDevice, VkSampleCountFlagBits msaaSamples)
 {
-	VkFormat colorFormat = imageFormat;
+	VkImageCreateInfo imageCI = i3D_vkImageCreateInfo(imageExtent.width, imageExtent.height, 1, imageFormat, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, msaaSamples);
 
-	if (!i3D_vkUtils::createImage
-	(
-		device,
-		physDevice,
-		imageExtent.width,
-		imageExtent.height,
-		1,
-		msaaSamples,
-		colorFormat,
-		VK_IMAGE_TILING_OPTIMAL,
-		VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-		colorImage,
-		colorImageMemory
-	))
+	VkResult result = vkCreateImage(device, &imageCI, nullptr, &colorImage);
+
+	if (result != VK_SUCCESS)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain color image.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain color image. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
 
-	colorImageView = i3D_vkUtils::createImageView
-	(
-		device,
-		colorImage,
-		1,
-		colorFormat,
-		VK_IMAGE_ASPECT_COLOR_BIT
-	);
+	VkMemoryRequirements memRequirements = {};
+	vkGetImageMemoryRequirements(device, colorImage, &memRequirements);
 
-	if (colorImageView == nullptr)
+	uint32_t memoryType = 0;
+
+	if (!i3D_vkUtils::findMemoryType
+	(
+		physDevice,
+		memRequirements.memoryTypeBits,
+		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+		memoryType
+	))
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain color image view.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Couldn't find a suitable type for the image memory.\n");
+		return false;
+	}
+
+	VkMemoryAllocateInfo allocInfo = i3D_vkMemoryAllocateInfo(memRequirements.size, memoryType);
+
+	result = vkAllocateMemory(device, &allocInfo, nullptr, &colorImageMemory);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to allocate the image memory. VkResult: %s\n", string_VkResult(result));
+		return false;
+	}
+
+	vkBindImageMemory(device, colorImage, colorImageMemory, 0);
+
+	VkImageViewCreateInfo imgViewCI = i3D_vkImageViewCreateInfo(colorImage, 1, imageFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+
+	result = vkCreateImageView(device, &imgViewCI, nullptr, &colorImageView);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain color image view. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
 
@@ -218,31 +232,52 @@ bool i3D_vkSwapchainObject::initDepthResources(VkDevice device, VkPhysicalDevice
 		return false;
 	}
 
-	if (!i3D_vkUtils::createImage
+	VkImageCreateInfo imageCI = i3D_vkImageCreateInfo(imageExtent.width, imageExtent.height, 1, depthFormat, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, msaaSamples);
+
+	VkResult result = vkCreateImage(device, &imageCI, nullptr, &depthImage);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain depth image. VkResult: %s\n", string_VkResult(result));
+		return false;
+	}
+	
+	VkMemoryRequirements memRequirements = {};
+	vkGetImageMemoryRequirements(device, depthImage, &memRequirements);
+
+	uint32_t memoryType = 0;
+
+	if (!i3D_vkUtils::findMemoryType
 	(
-		device,
 		physDevice,
-		imageExtent.width,
-		imageExtent.height,
-		1,
-		msaaSamples,
-		depthFormat,
-		VK_IMAGE_TILING_OPTIMAL,
-		VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+		memRequirements.memoryTypeBits,
 		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-		depthImage,
-		depthImageMemory
+		memoryType
 	))
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain depth image.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Couldn't find a suitable type for the swapchain depth image memory.\n");
 		return false;
 	}
 
-	depthImageView = i3D_vkUtils::createImageView(device, depthImage, 1, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
+	VkMemoryAllocateInfo allocInfo = i3D_vkMemoryAllocateInfo(memRequirements.size, memoryType);
 
-	if (depthImageView == nullptr)
+	result = vkAllocateMemory(device, &allocInfo, nullptr, &depthImageMemory);
+
+	if (result != VK_SUCCESS)
 	{
-		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain depth image view.\n");
+		i3D_logErrorMessage("VULKAN ERROR: Failed to allocate the swapchain depth image memory. VkResult: %s\n", string_VkResult(result));
+		return false;
+	}
+
+	vkBindImageMemory(device, depthImage, depthImageMemory, 0);
+
+	VkImageViewCreateInfo imgViewCI = i3D_vkImageViewCreateInfo(depthImage, 1, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
+
+	result = vkCreateImageView(device, &imgViewCI, nullptr, &depthImageView);
+
+	if (result != VK_SUCCESS)
+	{
+		i3D_logErrorMessage("VULKAN ERROR: Failed to create the swapchain depth image view. VkResult: %s\n", string_VkResult(result));
 		return false;
 	}
 
